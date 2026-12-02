@@ -79,7 +79,7 @@ honestly says the information was not found gets correctness 1 and faithfulness 
 
 class Judge:
     def __init__(self, llm: BaseChatModel, max_context_chars: int = 6000):
-        self.scorer = llm.with_structured_output(JudgeScores)
+        self.scorer = llm.with_structured_output(JudgeScores, method="function_calling")
         self.max_context_chars = max_context_chars
 
     def score(

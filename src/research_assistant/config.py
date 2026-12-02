@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="RA_", extra="ignore")
 
     openai_api_key: str | None = Field(default=None, validation_alias="OPENAI_API_KEY")
+    # Any OpenAI-compatible endpoint, e.g. Ollama: http://localhost:11434/v1 (no key needed)
+    openai_base_url: str | None = Field(default=None, validation_alias="OPENAI_BASE_URL")
 
     chat_model: str = "gpt-4o-mini"
     judge_model: str = "gpt-4o"
@@ -40,6 +42,11 @@ class Settings(BaseSettings):
         "gpt-4o": (2.50, 10.00),
         "gpt-4o-mini": (0.15, 0.60),
     }
+
+    @property
+    def api_key(self) -> str:
+        # local servers such as Ollama ignore the key, but the client requires a value
+        return self.openai_api_key or "not-needed"
 
     @property
     def papers_dir(self) -> Path:

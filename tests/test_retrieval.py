@@ -44,3 +44,19 @@ def test_index_roundtrip(tmp_path, index):
 def test_embedder_mismatch_is_rejected(index):
     with pytest.raises(ValueError, match="rebuild the index"):
         Retriever(index, HashingEmbedder(dim=64))
+
+
+def test_llm_and_embedder_use_configured_endpoint():
+    from research_assistant.config import Settings
+    from research_assistant.service import build_embedder, build_llm
+
+    s = Settings(
+        openai_base_url="http://localhost:11434/v1",
+        embedding_model="nomic-embed-text",
+        _env_file=None,
+    )
+    llm = build_llm("qwen2.5:7b", s)
+    assert str(llm.openai_api_base).startswith("http://localhost:11434")
+    emb = build_embedder(s)
+    assert str(emb.client.base_url).startswith("http://localhost:11434")
+    assert emb.name == "nomic-embed-text"

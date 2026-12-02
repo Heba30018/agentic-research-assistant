@@ -14,8 +14,11 @@ MODES = ["bm25", "dense", "hybrid"]
 
 
 def _require_key(s: Settings) -> None:
-    if not s.openai_api_key and not s.embedding_model.startswith("hashing"):
-        sys.exit("OPENAI_API_KEY is not set. Copy .env.example to .env and add your key.")
+    if not (s.openai_api_key or s.openai_base_url or s.embedding_model.startswith("hashing")):
+        sys.exit(
+            "Set OPENAI_API_KEY, or OPENAI_BASE_URL for a local model server such as Ollama "
+            "(see .env.example)."
+        )
 
 
 def cmd_fetch(args, s: Settings) -> None:
@@ -118,7 +121,8 @@ def cmd_eval(args, s: Settings) -> None:
 
     if args.stage in ("agent", "all"):
         svc = build_service(s)
-        agents = {m: ResearchAgent(build_llm(m, s), svc, s.max_agent_steps) for m in args.models}
+        models = args.models or [s.chat_model]
+        agents = {m: ResearchAgent(build_llm(m, s), svc, s.max_agent_steps) for m in models}
         rows = run.run_agent_experiment(s, items, agents, Judge(build_llm(s.judge_model, s)), out)
         run.save_rows(rows, out / "agent.json")
         report.append(run.agent_report(rows))
@@ -182,7 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="skip the (LLM-cost) reranked variants in the retrieval experiment",
     )
-    e.add_argument("--models", nargs="+", default=["gpt-4o-mini", "gpt-4o"])
+    e.add_argument(
+        "--models", nargs="+", help="models to compare end to end (default: RA_CHAT_MODEL)"
+    )
     e.add_argument("--out", default="results")
     e.set_defaults(func=cmd_eval)
     return p

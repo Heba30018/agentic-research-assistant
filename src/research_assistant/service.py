@@ -46,7 +46,12 @@ def format_results(results: list[RetrievedChunk]) -> str:
 def build_llm(model: str, settings: Settings, temperature: float = 0.0) -> BaseChatModel:
     from langchain_openai import ChatOpenAI
 
-    return ChatOpenAI(model=model, temperature=temperature, api_key=settings.openai_api_key)
+    return ChatOpenAI(
+        model=model,
+        temperature=temperature,
+        api_key=settings.api_key,
+        base_url=settings.openai_base_url,
+    )
 
 
 def build_embedder(settings: Settings) -> Embedder:
@@ -54,7 +59,8 @@ def build_embedder(settings: Settings) -> Embedder:
         return HashingEmbedder()
     from openai import OpenAI
 
-    return OpenAIEmbedder(settings.embedding_model, client=OpenAI(api_key=settings.openai_api_key))
+    client = OpenAI(api_key=settings.api_key, base_url=settings.openai_base_url)
+    return OpenAIEmbedder(settings.embedding_model, client=client)
 
 
 def build_service(

@@ -34,7 +34,7 @@ class LLMReranker:
     """Listwise LLM reranker: one call scores all candidates (cheap with a small model)."""
 
     def __init__(self, llm: BaseChatModel, max_chars: int = 700):
-        self.scorer = llm.with_structured_output(_Scores)
+        self.scorer = llm.with_structured_output(_Scores, method="function_calling")
         self.max_chars = max_chars
 
     def rerank(self, query: str, candidates: list[RetrievedChunk], k: int) -> list[RetrievedChunk]:

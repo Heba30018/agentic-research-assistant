@@ -76,7 +76,7 @@ def sample_chunks(chunks: list[Chunk], n: int, seed: int = 13, min_chars: int = 
 def generate(
     llm: BaseChatModel, chunks: list[Chunk], target: int, seed: int = 13
 ) -> list[EvalItem]:
-    gen = llm.with_structured_output(_Generated)
+    gen = llm.with_structured_output(_Generated, method="function_calling")
     items: list[EvalItem] = []
     # oversample: some passages are unusable or fail the evidence check
     for chunk in sample_chunks(chunks, int(target * 1.5) + 5, seed):
