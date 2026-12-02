@@ -20,6 +20,10 @@ page-level citations, and an evaluation suite that measures every design choice 
 - **Evaluation** – a synthetic, evidence-grounded question set; retrieval metrics (Recall@k, MRR)
   across chunking × retrieval configurations; and end-to-end **LLM-as-a-judge** scoring of
   correctness and faithfulness, with latency, token cost and tool-use statistics per model.
+- **Operations** – multi-stage non-root Docker image, a Docker Compose stack with Ollama,
+  Prometheus, Grafana and Jaeger, a Helm chart (indexing Job, probes, HPA, optional in-cluster
+  Ollama), and a CI pipeline with a retrieval regression gate, Trivy scanning, image publishing
+  to GHCR and an end-to-end deployment test on a kind cluster.
 
 ```mermaid
 flowchart LR
@@ -132,6 +136,63 @@ Run the commands above; the tables are written to `results/RESULTS_*.md`.
 overlap; review a sample by hand. LLM judges have known biases, so treat small differences as
 noise.
 
+## Deployment and operations
+
+### Docker Compose (everything local, no API key)
+
+```bash
+docker compose up --build
+```
+
+| Service | URL | |
+|---|---|---|
+| API | http://localhost:8000/docs | FastAPI, `/metrics`, `/health`, `/ready` |
+| Grafana | http://localhost:3000 | pre-provisioned *Research Assistant* dashboard |
+| Jaeger | http://localhost:16686 | one trace per question: agent steps, LLM calls, tool calls, retrieval, reranking |
+| Prometheus | http://localhost:9090 | |
+
+One-shot services pull the Ollama models and build the index on first start; the API only starts
+once both have succeeded. To use OpenAI instead, set `COMPOSE_LLM_BASE_URL=https://api.openai.com/v1`
+and `OPENAI_API_KEY`.
+
+### Kubernetes (Helm)
+
+```bash
+helm install ra deploy/helm/research-assistant \
+  --set llm.apiKey=$OPENAI_API_KEY \
+  --set config.RA_CHAT_MODEL=gpt-4o-mini --set config.RA_EMBEDDING_MODEL=text-embedding-3-small
+# or fully self-hosted:
+helm install ra deploy/helm/research-assistant --set ollama.enabled=true
+```
+
+The chart runs an indexing **Job** that writes into a PersistentVolume; the API Deployment's
+**readiness probe** (`/ready`) keeps it out of the Service until the index exists. It also ships
+liveness/startup probes, resource requests/limits, an optional **HPA**, a non-root read-only
+root filesystem, a ConfigMap for settings, a Secret (or `existingSecret`) for the API key, and
+a `helm test` smoke test.
+
+### Observability
+
+* **Metrics** (`/metrics`): request rate, latency histograms and status codes per route;
+  retrieval latency per mode; LLM tokens and estimated cost per model; tool calls per question;
+  step-limit hits; agent errors by type.
+* **Tracing** (OpenTelemetry → OTLP): set `RA_OTLP_ENDPOINT`. Each `/ask` produces a trace with
+  spans for every agent step, LLM call (model, tokens), tool call and retrieval/rerank stage; the
+  trace id is returned in the response.
+* **Logs**: one JSON object per line, including request id and trace id.
+
+### CI/CD
+
+Every push and pull request runs:
+
+1. `ruff`, the test suite, and the **retrieval regression gate** (`ra gate`): a bundled corpus
+   and question set evaluated offline with a deterministic embedder; the build fails if
+   Recall@1/5 or MRR drop below the committed baseline in `eval_gate/baseline.json`.
+2. Docker build, **Trivy** scan (fails on fixable critical CVEs) and a container smoke test;
+   on `main`, the image is pushed to `ghcr.io/heba30018/agentic-research-assistant`.
+3. `helm lint`, then a real install on a **kind** cluster with `--wait --wait-for-jobs`
+   followed by `helm test`.
+
 ## Configuration
 
 All settings can be overridden with `RA_`-prefixed environment variables or in `.env`:
@@ -146,6 +207,9 @@ All settings can be overridden with `RA_`-prefixed environment variables or in `
 | `RA_RETRIEVAL_MODE` | `hybrid` | `bm25`, `dense`, `hybrid` |
 | `RA_RERANK` | `true` | LLM reranking of `RA_CANDIDATE_K` candidates down to `RA_TOP_K` |
 | `RA_MAX_AGENT_STEPS` | `6` | agent step budget |
+| `OPENAI_BASE_URL` | – | any OpenAI-compatible endpoint (Ollama, vLLM, ...) |
+| `RA_OTLP_ENDPOINT` | – | export traces over OTLP/HTTP |
+| `RA_LOG_LEVEL` / `RA_JSON_LOGS` | `INFO` / `true` | logging |
 
 ## Project layout
 
@@ -159,15 +223,19 @@ src/research_assistant/
   mcp_server/  MCP server
   eval/        question generation, metrics, LLM judge, experiment runners
   service.py   shared service layer used by the agent, API and MCP server
+  observability.py  Prometheus metrics, OpenTelemetry tracing, JSON logging
 tests/         offline test suite (scripted LLM, hashing embedder) – no API key needed
+eval_gate/     bundled corpus, questions and baseline for the CI retrieval gate
+deploy/        Helm chart, Prometheus config, Grafana dashboard
 docs/          design notes
 ```
 
 ## Development
 
 ```bash
-pytest          # 30+ tests, runs offline in ~1 s
-ruff check .
+pytest          # runs offline in a few seconds
+ruff check . && ruff format --check .
+ra gate         # retrieval regression gate
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for design decisions and trade-offs.

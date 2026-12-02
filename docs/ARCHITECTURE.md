@@ -77,6 +77,23 @@ Known limitations: synthetic questions are single-passage and lexically close to
 LLM judges are biased toward longer answers and their own model family. Both are mitigated, not
 removed, by manual review of a sample and by reporting the judge's reasoning per item.
 
+## Operations
+
+* **One image, three roles.** The same image runs the API, the indexing Job and the Helm test;
+  only the command differs. It is built in two stages and runs as a non-root user with a
+  read-only root filesystem in Kubernetes.
+* **Readiness ≠ liveness.** `/health` only says the process is alive; `/ready` loads the index
+  and fails until the indexer has finished, so Kubernetes never routes traffic to a pod that
+  would return errors, and a missing index does not cause restart loops.
+* **Bounded metric cardinality.** HTTP metrics are labelled with the route *template*, never
+  the raw path or the question text.
+* **Traces join logs.** Log lines carry the active trace id, and `/ask` returns it, so a slow or
+  wrong answer can be followed from the API response to the exact LLM and tool spans.
+* **A quality gate that needs no secrets.** The CI gate uses a small bundled corpus and the
+  deterministic hashing embedder: it cannot measure absolute quality, but it reliably catches
+  regressions in index building, tokenisation, BM25, fusion or ranking code on every PR.
+  The full evaluation (`ra eval`) is run separately with real models.
+
 ## Testing
 
 The test suite runs offline: a deterministic hashing embedder replaces OpenAI embeddings, and a
