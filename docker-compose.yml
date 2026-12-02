@@ -1,0 +1,88 @@
+# Full local stack: API + local LLM (Ollama) + Prometheus + Grafana + Jaeger.
+#   docker compose up --build
+# API http://localhost:8000/docs · Grafana http://localhost:3000 · Jaeger http://localhost:16686
+# The first start downloads the models and papers and builds the index, which takes a while.
+
+x-app: &app
+  build: .
+  image: research-assistant:local
+  volumes:
+    - data:/app/data
+  environment:
+    # Set COMPOSE_LLM_BASE_URL=https://api.openai.com/v1 and OPENAI_API_KEY to use OpenAI instead.
+    OPENAI_BASE_URL: ${COMPOSE_LLM_BASE_URL:-http://ollama:11434/v1}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    RA_CHAT_MODEL: ${RA_CHAT_MODEL:-qwen2.5:7b}
+    RA_JUDGE_MODEL: ${RA_JUDGE_MODEL:-qwen2.5:7b}
+    RA_EMBEDDING_MODEL: ${RA_EMBEDDING_MODEL:-nomic-embed-text}
+    RA_RERANK: ${RA_RERANK:-false}
+    RA_OTLP_ENDPOINT: http://jaeger:4318
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "16384"
+    volumes:
+      - ollama:/root/.ollama
+    ports: ["11434:11434"]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      retries: 10
+
+  models:  # one-shot: pull the chat and embedding models into the ollama volume
+    image: ollama/ollama:latest
+    depends_on:
+      ollama: { condition: service_healthy }
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - ollama pull ${RA_CHAT_MODEL:-qwen2.5:7b} && ollama pull ${RA_EMBEDDING_MODEL:-nomic-embed-text}
+    restart: "no"
+
+  indexer:  # one-shot: download papers and build the index unless it already exists
+    <<: *app
+    depends_on:
+      models: { condition: service_completed_successfully }
+    command:
+      - sh
+      - -c
+      - test -f /app/data/index/section/chunks.jsonl || (ra fetch && ra index --strategy section)
+    restart: "no"
+
+  api:
+    <<: *app
+    depends_on:
+      indexer: { condition: service_completed_successfully }
+      jaeger: { condition: service_started }
+    ports: ["8000:8000"]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+  jaeger:
+    image: jaegertracing/jaeger:latest
+    ports:
+      - "16686:16686"  # UI
+      - "4318:4318"    # OTLP/HTTP
+
+volumes:
+  data:
+  ollama:
