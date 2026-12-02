@@ -1,0 +1,20 @@
+{
+  "n_questions": 24,
+  "modes": {
+    "bm25": {
+      "recall@1": 0.9167,
+      "recall@5": 1.0,
+      "mrr": 0.9458
+    },
+    "dense": {
+      "recall@1": 0.75,
+      "recall@5": 0.9167,
+      "mrr": 0.8194
+    },
+    "hybrid": {
+      "recall@1": 0.8333,
+      "recall@5": 0.9583,
+      "mrr": 0.8958
+    }
+  }
+}

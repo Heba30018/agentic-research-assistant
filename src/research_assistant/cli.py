@@ -41,6 +41,14 @@ def cmd_index(args, s: Settings) -> None:
     from research_assistant.service import build_embedder
 
     embedder = build_embedder(s)
+    if args.from_jsonl:  # pre-chunked corpus, e.g. the bundled demo set used in CI
+        from research_assistant.eval.gate import load_corpus
+        from research_assistant.index.store import ChunkIndex
+
+        index = ChunkIndex.build(load_corpus(Path(args.from_jsonl)), embedder)
+        index.save(s.index_dir())
+        print(f"indexed {len(index)} pre-chunked passages -> {s.index_dir()}")
+        return
     for strategy in STRATEGIES if args.strategy == "all" else [args.strategy]:
         index = build_index(s, strategy, embedder)
         print(f"{strategy}: indexed {len(index)} chunks -> {s.index_dir(strategy)}")
@@ -74,6 +82,34 @@ def cmd_ask(args, s: Settings) -> None:
         f"  {r.latency_s:.1f}s, {r.input_tokens}+{r.output_tokens} tokens"
         + (f", ${cost:.4f}" if cost is not None else "")
     )
+
+
+def cmd_gate(args, s: Settings) -> None:
+    import json
+    import os
+
+    from research_assistant.eval import gate
+
+    gate_dir = Path(args.dir)
+    baseline_path = gate_dir / "baseline.json"
+    current = gate.evaluate(gate_dir)
+    baseline = gate.load_baseline(baseline_path)
+    summary = gate.report(current, baseline)
+    print(summary)
+    if summary_file := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary_file, "a") as f:
+            f.write(summary)
+    if args.update_baseline:
+        baseline_path.write_text(json.dumps(current, indent=2) + "\n")
+        print(f"Baseline updated: {baseline_path}")
+        return
+    if baseline is None:
+        sys.exit(f"No baseline at {baseline_path}; run `ra gate --update-baseline`.")
+    failures = gate.compare(current, baseline, args.tolerance)
+    if failures:
+        print("Retrieval quality regressed:\n  " + "\n  ".join(failures))
+        sys.exit(1)
+    print("Retrieval gate passed.")
 
 
 def cmd_serve(args, s: Settings) -> None:
@@ -152,6 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     i = sub.add_parser("index", help="parse, chunk, embed and save the index")
     i.add_argument("--strategy", choices=[*STRATEGIES, "all"], default="section")
+    i.add_argument("--from-jsonl", help="index pre-chunked passages instead of PDFs")
     i.set_defaults(func=cmd_index)
 
     se = sub.add_parser("search", help="run retrieval only")
@@ -165,6 +202,12 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("question")
     a.add_argument("--model")
     a.set_defaults(func=cmd_ask)
+
+    gt = sub.add_parser("gate", help="offline retrieval regression check (used in CI)")
+    gt.add_argument("--dir", default="eval_gate")
+    gt.add_argument("--tolerance", type=float, default=0.02)
+    gt.add_argument("--update-baseline", action="store_true")
+    gt.set_defaults(func=cmd_gate)
 
     sv = sub.add_parser("serve", help="start the HTTP API")
     sv.add_argument("--host", default="127.0.0.1")
