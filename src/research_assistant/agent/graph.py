@@ -21,6 +21,7 @@ from typing_extensions import TypedDict
 
 from research_assistant.agent.tools import build_tools
 from research_assistant.models import Chunk
+from research_assistant.observability import tracer
 from research_assistant.service import ResearchService
 
 SYSTEM_PROMPT = """You are a research assistant answering questions about a collection of arXiv \
@@ -60,6 +61,7 @@ class AgentResult(BaseModel):
     output_tokens: int = 0
     latency_s: float = 0.0
     model: str = ""
+    step_limit_reached: bool = False
 
     def cost_usd(self, prices: dict[str, tuple[float, float]]) -> float | None:
         if self.model not in prices:
@@ -81,10 +83,27 @@ class ResearchAgent:
 
         def agent(state: AgentState) -> dict:
             messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
-            if state["steps"] >= self.max_steps:
-                response = self.llm.invoke([*messages, HumanMessage(FORCE_ANSWER)])
-            else:
-                response = llm_with_tools.invoke(messages)
+            forced = state["steps"] >= self.max_steps
+            with tracer.start_as_current_span("agent.llm_call") as span:
+                span.set_attributes(
+                    {
+                        "agent.step": state["steps"] + 1,
+                        "llm.model": self.model_name,
+                        "agent.forced_answer": forced,
+                    }
+                )
+                if forced:
+                    response = self.llm.invoke([*messages, HumanMessage(FORCE_ANSWER)])
+                else:
+                    response = llm_with_tools.invoke(messages)
+                usage = getattr(response, "usage_metadata", None) or {}
+                span.set_attributes(
+                    {
+                        "llm.input_tokens": usage.get("input_tokens", 0),
+                        "llm.output_tokens": usage.get("output_tokens", 0),
+                        "agent.tool_calls": len(getattr(response, "tool_calls", [])),
+                    }
+                )
             return {"messages": [response], "steps": state["steps"] + 1}
 
         def route(state: AgentState) -> str:
@@ -101,10 +120,13 @@ class ResearchAgent:
 
     def ask(self, question: str) -> AgentResult:
         start = time.perf_counter()
-        state = self.graph.invoke(
-            {"messages": [HumanMessage(question)], "steps": 0},
-            {"recursion_limit": 2 * self.max_steps + 5},
-        )
+        with tracer.start_as_current_span("agent.ask") as span:
+            span.set_attributes({"llm.model": self.model_name, "agent.max_steps": self.max_steps})
+            state = self.graph.invoke(
+                {"messages": [HumanMessage(question)], "steps": 0},
+                {"recursion_limit": 2 * self.max_steps + 5},
+            )
+            span.set_attribute("agent.steps", state["steps"])
         latency = time.perf_counter() - start
 
         contexts: dict[str, Chunk] = {}
@@ -132,4 +154,5 @@ class ResearchAgent:
             output_tokens=tout,
             latency_s=latency,
             model=self.model_name,
+            step_limit_reached=state["steps"] > self.max_steps,
         )

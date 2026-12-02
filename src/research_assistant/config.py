@@ -37,6 +37,11 @@ class Settings(BaseSettings):
 
     max_agent_steps: int = 6
 
+    # operations
+    otlp_endpoint: str | None = None  # e.g. http://jaeger:4318 to export traces
+    log_level: str = "INFO"
+    json_logs: bool = True
+
     # USD per 1M tokens (input, output). Check current OpenAI pricing and override if needed.
     prices: dict[str, tuple[float, float]] = {
         "gpt-4o": (2.50, 10.00),

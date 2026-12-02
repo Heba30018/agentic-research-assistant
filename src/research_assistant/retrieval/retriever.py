@@ -8,6 +8,7 @@ from research_assistant.config import RetrievalMode
 from research_assistant.index.embeddings import Embedder
 from research_assistant.index.store import ChunkIndex
 from research_assistant.models import RetrievedChunk
+from research_assistant.observability import RETRIEVAL_LATENCY, observe, tracer
 from research_assistant.retrieval.rerank import Reranker
 
 RRF_K = 60  # standard constant from Cormack et al. (2009)
@@ -62,7 +63,25 @@ class Retriever:
         self, query: str, k: int | None = None, paper_id: str | None = None
     ) -> list[RetrievedChunk]:
         k = k or self.top_k
-        if self.reranker is None:
-            return self._first_stage(query, k, paper_id)
-        candidates = self._first_stage(query, max(k, self.candidate_k), paper_id)
-        return self.reranker.rerank(query, candidates, k)
+        rerank = self.reranker is not None
+        with (
+            tracer.start_as_current_span("retrieval") as span,
+            observe(RETRIEVAL_LATENCY, mode=self.mode, rerank=str(rerank).lower()),
+        ):
+            span.set_attributes(
+                {
+                    "retrieval.mode": self.mode,
+                    "retrieval.k": k,
+                    "retrieval.rerank": rerank,
+                    "retrieval.paper_id": paper_id or "",
+                }
+            )
+            if not rerank:
+                results = self._first_stage(query, k, paper_id)
+            else:
+                candidates = self._first_stage(query, max(k, self.candidate_k), paper_id)
+                with tracer.start_as_current_span("rerank") as rspan:
+                    rspan.set_attribute("rerank.candidates", len(candidates))
+                    results = self.reranker.rerank(query, candidates, k)
+            span.set_attribute("retrieval.results", len(results))
+            return results

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from langchain_core.tools import BaseTool, tool
 
+from research_assistant.observability import tracer
 from research_assistant.service import ResearchService, format_results
 
 
@@ -17,7 +18,9 @@ def build_tools(service: ResearchService) -> list[BaseTool]:
         multi-part or comparative questions. Optionally restrict to one paper with `paper_id`
         (an arXiv id such as 1706.03762, as returned by list_papers).
         """
-        results = service.search(query, paper_id=paper_id)
+        with tracer.start_as_current_span("tool.search_papers") as span:
+            span.set_attributes({"tool.query": query, "tool.paper_id": paper_id or ""})
+            results = service.search(query, paper_id=paper_id)
         return format_results(results), [r.chunk.model_dump() for r in results]
 
     @tool(response_format="content_and_artifact")

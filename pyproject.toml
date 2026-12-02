@@ -23,9 +23,13 @@ dependencies = [
     "rank-bm25>=0.2.2",
     "pypdf>=4.0",
     "numpy>=1.26",
+    "prometheus-client>=0.20",
+    "opentelemetry-api>=1.25",
+    "opentelemetry-sdk>=1.25",
 ]
 
 [project.optional-dependencies]
+otel = ["opentelemetry-exporter-otlp-proto-http>=1.25"]
 ocr = ["pytesseract>=0.3", "pdf2image>=1.17"]
 cross-encoder = ["sentence-transformers>=3.0"]
 dev = ["pytest>=8.0", "ruff>=0.5", "reportlab>=4.0"]
