@@ -47,7 +47,7 @@ git clone https://github.com/Heba30018/agentic-research-assistant
 cd agentic-research-assistant
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env            # then put your OPENAI_API_KEY in .env
+cp .env.example .env            # add OPENAI_API_KEY, or use local models (below)
 
 ra fetch                        # 30 well-known LLM / RAG / agent papers (or --query "...")
 ra index --strategy all         # builds the fixed, recursive and section indexes
@@ -61,6 +61,23 @@ The answer is followed by the agent's trace (tool calls, latency, tokens, cost),
   search_papers({'query': 'Self-RAG reflection tokens retrieval decision'})
   search_papers({'query': 'CRAG corrective retrieval evaluator'})
 ```
+
+### Run for free with local models (Ollama)
+
+No API key needed: the project talks to any OpenAI-compatible endpoint, including
+[Ollama](https://ollama.com).
+
+```bash
+ollama pull qwen2.5:7b            # chat model with tool calling (~5 GB)
+ollama pull qwen2.5:3b            # optional: a smaller model to compare against
+ollama pull nomic-embed-text      # embeddings
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve   # agent prompts need more than the default context
+```
+
+Then use the Ollama block in `.env.example`, and run `ra fetch`, `ra index --strategy all` as
+above. A 7B model on a laptop is much slower than an API, so start the evaluation small
+(`--n 30`). With a local judge, treat the judged scores as relative comparisons rather than
+absolute quality.
 
 ### HTTP API
 
@@ -90,7 +107,7 @@ ra mcp            # stdio transport
 ```bash
 ra eval build --n 100      # generate the question set (data/eval/qa.jsonl)
 ra eval retrieval          # 3 chunking strategies × 3 retrieval modes, with and without reranking
-ra eval agent              # end-to-end: gpt-4o-mini vs gpt-4o, judged by an LLM
+ra eval agent --models gpt-4o-mini gpt-4o   # end-to-end comparison, judged by an LLM
 ```
 
 **How the question set is built.** For a sample of chunks stratified across papers, a strong
