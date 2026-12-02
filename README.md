@@ -1,5 +1,8 @@
 # Agentic Research Assistant
 
+[![CI](https://github.com/Heba30018/agentic-research-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/Heba30018/agentic-research-assistant/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
 An agentic RAG system that answers questions about a collection of arXiv papers with
 page-level citations, and an evaluation suite that measures every design choice behind it.
 
