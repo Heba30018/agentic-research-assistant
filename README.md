@@ -126,9 +126,7 @@ judge's reasoning, are saved in `results/` for error analysis.
 
 Run the commands above; the tables are written to `results/RESULTS_*.md`.
 
-<!-- RESULTS:START -->
-_Results will be added after the first full evaluation run._
-<!-- RESULTS:END -->
+
 
 **Caveats.** Synthetic questions are easier than real user questions and tend to favour lexical
 overlap; review a sample by hand. LLM judges have known biases, so treat small differences as
