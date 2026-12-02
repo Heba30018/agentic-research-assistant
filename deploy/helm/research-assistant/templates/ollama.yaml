@@ -1,0 +1,81 @@
+{{- if .Values.ollama.enabled }}
+{{- $name := printf "%s-ollama" (include "ra.fullname" .) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ra.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.ollama.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ra.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ollama
+spec:
+  replicas: 1
+  strategy: { type: Recreate }  # the model volume is ReadWriteOnce
+  selector:
+    matchLabels:
+      {{- include "ra.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ollama
+  template:
+    metadata:
+      labels:
+        {{- include "ra.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: ollama
+    spec:
+      containers:
+        - name: ollama
+          image: {{ .Values.ollama.image }}
+          # Start the server, pull the configured models, then keep serving.
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              ollama serve &
+              until ollama list >/dev/null 2>&1; do sleep 1; done
+              {{- range .Values.ollama.models }}
+              ollama pull {{ . }}
+              {{- end }}
+              wait
+          env:
+            - { name: OLLAMA_CONTEXT_LENGTH, value: {{ .Values.ollama.contextLength | quote }} }
+          ports:
+            - { name: http, containerPort: 11434 }
+          readinessProbe:  # ready only once every model has been pulled
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - {{ printf "ollama list | grep -q '%s'" (join "' && ollama list | grep -q '" .Values.ollama.models) | quote }}
+            periodSeconds: 10
+            failureThreshold: 360
+          resources:
+            {{- toYaml .Values.ollama.resources | nindent 12 }}
+          volumeMounts:
+            - { name: models, mountPath: /root/.ollama }
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ra.labels" . | nindent 4 }}
+spec:
+  ports:
+    - { name: http, port: 11434, targetPort: http }
+  selector:
+    {{- include "ra.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: ollama
+{{- end }}

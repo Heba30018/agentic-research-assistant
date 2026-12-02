@@ -1,0 +1,21 @@
+# Used by CI: run the locally built image on kind with the bundled demo corpus,
+# the offline hashing embedder and no LLM (only /health, /ready and /search are exercised).
+image:
+  repository: research-assistant
+  tag: ci
+  pullPolicy: Never
+config:
+  RA_EMBEDDING_MODEL: hashing-512
+  RA_RERANK: "false"
+indexer:
+  command: ["ra", "index", "--from-jsonl", "/app/eval_gate/corpus.jsonl"]
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+persistence:
+  size: 100Mi
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 2

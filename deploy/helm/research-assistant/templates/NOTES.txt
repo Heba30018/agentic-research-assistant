@@ -1,0 +1,10 @@
+Research Assistant {{ .Chart.AppVersion }} deployed as {{ include "ra.fullname" . }}.
+
+The API becomes Ready once the indexer Job has built the index:
+  kubectl get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
+
+Then:
+  kubectl port-forward svc/{{ include "ra.fullname" . }} 8000:{{ .Values.service.port }}
+  open http://localhost:8000/docs
+
+Smoke test:  helm test {{ .Release.Name }}

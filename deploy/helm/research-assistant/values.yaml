@@ -1,0 +1,84 @@
+image:
+  repository: ghcr.io/heba30018/agentic-research-assistant
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+# Non-secret settings, rendered into a ConfigMap (see README for all RA_* variables).
+config:
+  RA_CHAT_MODEL: qwen2.5:7b
+  RA_JUDGE_MODEL: qwen2.5:7b
+  RA_EMBEDDING_MODEL: nomic-embed-text
+  RA_RERANK: "false"
+  RA_LOG_LEVEL: INFO
+
+llm:
+  # OpenAI-compatible endpoint. Empty + ollama.enabled=true -> the in-cluster Ollama service.
+  baseUrl: ""
+  # Stored in a Secret created by the chart; or reference your own Secret with key OPENAI_API_KEY.
+  apiKey: ""
+  existingSecret: ""
+
+# OTLP/HTTP endpoint for traces, e.g. http://otel-collector.observability:4318
+otlpEndpoint: ""
+
+indexer:
+  enabled: true
+  # Builds the index into the shared volume; skipped if one already exists.
+  command:
+    - sh
+    - -c
+    - test -f /app/data/index/section/chunks.jsonl || (ra fetch && ra index --strategy section)
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 3600
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+
+persistence:
+  size: 2Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits: { memory: 1Gi }
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8000"
+  prometheus.io/path: /metrics
+
+ollama:
+  enabled: false
+  image: ollama/ollama:latest
+  models: [qwen2.5:7b, nomic-embed-text]
+  contextLength: "16384"
+  persistence:
+    size: 20Gi
+  resources:
+    requests: { cpu: "2", memory: 8Gi }
+    limits: { memory: 12Gi }
